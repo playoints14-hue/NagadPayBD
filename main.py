@@ -247,7 +247,7 @@ TEXTS = {
     "captcha_wrong": "❌ <b>ভুল কোড!</b>\nনতুন ক্যাপচা পাঠানো হলো, আবার চেষ্টা করুন।",
     "captcha_ok": "✅ <b>Captcha Verified</b>",
     "banned": "⛔ <b>আপনাকে এই বট থেকে ব্যান করা হয়েছে।</b>",
-    "join": "🔐 <b>" + sc("channel verification") + "</b>\n<blockquote>📡 জয়েন হয়েছে: <b>{done}/{total}</b>\n⏳ বাকি আছে: <b>{left}</b> টি চ্যানেল</blockquote>\nনিচের চ্যানেলে জয়েন করে <b>✅ ভেরিফাই</b> চাপুন 👇",
+    "join": "🚫 " + sc("if you want to continue using this bot, you need to join the channels below:") + "\n\n" + sc("after completing all tasks, click ") + "🏡 " + sc("menu") + sc(" to withdraw your dogs"),
     "join_fail": "❌ আগে সব চ্যানেলে Join করুন!",
     "home": "🏡 <b>" + sc("bot home dashboard") + "</b>\n\n▫️ <b>" + sc("available balance") + ":</b> <code>{balance}</code>\n\n💬 <b>" + sc("distribution") + ":</b> " + sc("instant wallet") + "\n<blockquote>নিচের মেনু থেকে অপশন বেছে নিন 👇</blockquote>",
     "profile": "👨‍💻 <b>" + sc("profile") + "</b>\n\n<blockquote>🙋 <b>" + sc("name") + ":</b> {name}\n🆔 <b>" + sc("user id") + ":</b> <code>{id}</code>\n💰 <b>" + sc("balance") + ":</b> {balance}\n👥 <b>" + sc("referrals") + ":</b> {refs}\n📱 <b>" + sc("wallet") + ":</b> {wallet}</blockquote>",
@@ -372,7 +372,7 @@ def build(token, admins, label="main"):
             out = tpl.format_map(Safe(kw))
         except Exception:
             out = tpl
-        if key == "pay_post":  # পেমেন্ট চ্যানেলে থিম লাইন যাবে না
+        if key in ("pay_post", "join"):  # এই দুটোতে থিম লাইন যাবে না
             return out
         return THEMES[cfg()["theme"]]["line"] + "\n" + out
 
@@ -554,7 +554,6 @@ def build(token, admins, label="main"):
                 continue
             btns.append(types.InlineKeyboardButton(sc("channel") + "🧬", url=c["link"]))
         k.add(*btns)
-        k.row(types.InlineKeyboardButton("✅ " + sc("verify"), callback_data="verify"))
         k.row(types.InlineKeyboardButton("🏠 " + sc("menu"), callback_data="home"))
         send_screen(chat, "join", T("join", done=total - len(miss), total=total, left=len(miss)), k)
 
