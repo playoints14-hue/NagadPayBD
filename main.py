@@ -34,7 +34,16 @@ log = logging.getLogger("bot")
 
 # ───────────────────────── ENV ─────────────────────────
 BOT_TOKEN = os.environ["BOT_TOKEN"]
-ADMIN_IDS = [int(x) for x in re.findall(r"\d+", os.environ.get("ADMIN_IDS", ""))]
+def _read_admin_ids():
+    ids = []
+    for name in ("ADMIN_IDS", "ADMIN_ID", "ADMIN"):
+        for x in re.findall(r"\d+", os.environ.get(name, "")):
+            if int(x) not in ids:
+                ids.append(int(x))
+    return ids
+
+
+ADMIN_IDS = _read_admin_ids()
 # Render নিজে RENDER_EXTERNAL_URL দেয় (self-ping এর জন্য) — আলাদা কিছু দিতে হবে না
 BASE_URL = os.environ.get("BASE_URL") or os.environ.get("RENDER_EXTERNAL_URL") or ""
 
@@ -80,12 +89,36 @@ def fmt_time(sec):
 
 
 EFFECT_CONFETTI = "5046509860389126442"
-LOADING_FRAMES = ["▱▱▱▱▱", "▰▱▱▱▱", "▰▰▱▱▱", "▰▰▰▱▱", "▰▰▰▰▱", "▰▰▰▰▰"]
+LOAD_DEFAULT = ("Bot Opening",)
+CAPTCHA_STAGES = ("কোড যাচাই হচ্ছে", "আপনি মানুষ কিনা যাচাই হচ্ছে", "Bot Opening")
+SPIN = "◐◓◑◒"
+
+
+def pbar(p, n=10):
+    f = max(0, min(n, int(round(p * n / 100.0))))
+    return "▰" * f + "▱" * (n - f)
 
 BTN = {
-    "bal": "💰 Balance", "ref": "🤝 Referral", "wal": "💳 Wallet", "wd": "📤 Withdraw",
-    "bon": "🎁 Bonus", "gift": "🎀 Bonus Code", "lead": "🏆 Leaderboard",
-    "stat": "📊 Statistics", "crt": "🤖 Bot Creator", "adm": "⚙️ Admin Panel",
+    "bal": "👨‍💻 " + sc("profile"), "ref": "⚡ " + sc("referral link"), "wd": "💥 " + sc("withdraw"),
+    "crt": "🤖 " + sc("bot creator"), "wal": "👛 " + sc("wallet"), "bon": "🎁 " + sc("bonus"),
+    "gift": "🎟 " + sc("bonus code"), "lead": "🏆 " + sc("leaderboard"), "stat": "📊 " + sc("statistics"),
+    "adm": "🛠 " + sc("admin panel"),
+}
+# হোম মেনুর সাজানো (প্রতি লাইনে যে বাটনগুলো থাকবে)
+MENU_ROWS = (("bal", "ref"), ("wd", "crt"), ("wal", "bon"), ("gift", "lead"), ("stat",))
+# পুরোনো কিবোর্ড বাটনের লেখা (যাদের কিবোর্ড এখনো আপডেট হয়নি তাদের জন্য)
+LEGACY_BTN = {
+    "💎 Balance": "bal", "💰 Balance": "bal", "👥 Referral": "ref", "🤝 Referral": "ref",
+    "👛 Wallet": "wal", "💳 Wallet": "wal", "💸 Withdraw": "wd", "📤 Withdraw": "wd",
+    "🎁 Bonus": "bon", "🎟 Bonus Code": "gift", "🎀 Bonus Code": "gift", "🏆 Leaderboard": "lead",
+    "📈 Statistics": "stat", "📊 Statistics": "stat", "🤖 Bot Creator": "crt",
+    "🛠 Admin Panel": "adm", "⚙️ Admin Panel": "adm",
+}
+# প্রতিটি অপশনে ক্লিক করলে যে লোডিং দেখাবে
+OPTION_LOADING = {
+    "bal": "Loading Profile", "ref": "Creating Referral Link", "wd": "Opening Withdraw",
+    "crt": "Loading Creator", "wal": "Opening Wallet", "bon": "Checking Bonus",
+    "gift": "Opening Bonus Code", "lead": "Loading Leaderboard", "stat": "Loading Statistics",
 }
 
 DEFAULTS = {
@@ -94,39 +127,41 @@ DEFAULTS = {
 }
 
 # ───────── all texts (admin can edit every one from panel) ─────────
-# placeholders: {name} {id} {balance} {refs} {reward} {link} {min} {amount} {number} {time} {wallet}
+# placeholders: {name} {id} {balance} {refs} {reward} {link} {min} {amount} {number} {time} {wallet} {masked}
 TEXTS = {
     "captcha_ask": "🔐 <b>" + sc("human verification") + "</b>\n\n<blockquote>🧩 নিচের ছবির কোডটি হুবহু লিখে পাঠান।</blockquote>\n✍️ <b>Enter the captcha:</b>",
     "captcha_wrong": "❌ <b>ভুল কোড!</b>\nনতুন ক্যাপচা পাঠানো হলো, আবার চেষ্টা করুন।",
     "captcha_ok": "✅ Captcha Verified",
     "banned": "⛔ <b>আপনাকে এই বট থেকে ব্যান করা হয়েছে।</b>",
-    "join": "🚫 <b>" + sc("join all channels to use this bot") + "</b>\n\n<blockquote>🚀 বট ব্যবহার করতে নিচের সবগুলো চ্যানেলে Join করুন!</blockquote>\n<blockquote>👇 তারপর <b>JOINED</b> বাটনে ক্লিক করুন</blockquote>",
+    "join": "🚫 <b>" + sc("if you want to continue using this bot, you need to join the channels below:") + "</b>\n\n<blockquote>সবগুলো চ্যানেলে Join করার পর 🏠 <b>" + sc("menu") + "</b> বাটনে ক্লিক করুন 👇</blockquote>",
     "join_fail": "❌ আগে সব Channel Join করুন!",
     "home": "🏡 <b>" + sc("bot home dashboard") + "</b>\n\n▫️ <b>" + sc("available balance") + ":</b> <code>{balance}</code>\n\n💬 <b>" + sc("distribution") + ":</b> " + sc("instant wallet") + "\n<blockquote>নিচের মেনু থেকে অপশন বেছে নিন 👇</blockquote>",
-    "profile": "👤 <b>" + sc("user profile") + "</b>\n\n<blockquote>🙋 <b>Name:</b> {name}\n🆔 <b>User ID:</b> <code>{id}</code>\n💰 <b>Balance:</b> {balance}\n📱 <b>Wallet:</b> {wallet}</blockquote>",
-    "referral": "🤝 <b>" + sc("referral") + "</b>\n\n<blockquote>👤 <b>User:</b> {name}\n👥 <b>Referrals:</b> {refs}\n💰 <b>Reward:</b> {reward} / referral\n🔗 <b>Your Link:</b>\n{link}</blockquote>",
+    "profile": "👨‍💻 <b>" + sc("profile") + "</b>\n\n<blockquote>🙋 <b>" + sc("name") + ":</b> {name}\n🆔 <b>" + sc("user id") + ":</b> <code>{id}</code>\n💰 <b>" + sc("balance") + ":</b> {balance}\n👥 <b>" + sc("referrals") + ":</b> {refs}\n📱 <b>" + sc("wallet") + ":</b> {wallet}</blockquote>",
+    "referral": "⚡ <b>" + sc("referral link") + "</b>\n\n<blockquote>👤 <b>" + sc("user") + ":</b> {name}\n👥 <b>" + sc("referrals") + ":</b> {refs}\n💰 <b>" + sc("reward") + ":</b> {reward} / " + sc("referral") + "\n🔗 <b>" + sc("your link") + ":</b>\n{link}</blockquote>",
     "new_ref": "🎉 <b>নতুন রেফার!</b>\n<blockquote>আপনার লিংকে একজন জয়েন করেছে।\n💰 Reward: <b>{reward}</b> যোগ হয়েছে।</blockquote>",
-    "wallet_info": "🏦 <b>" + sc("wallet information") + "</b>\n\n<blockquote>👛 <b>Method:</b> Nagad\n💵 <b>Your Number:</b> {number}\n⚙️ <b>Status:</b> {status}</blockquote>",
+    "wallet_info": "🏦 <b>" + sc("wallet information") + "</b>\n\n<blockquote>👛 <b>" + sc("method") + ":</b> Nagad\n💵 <b>" + sc("your number") + ":</b> {number}\n⚙️ <b>" + sc("status") + ":</b> {status}</blockquote>",
     "wallet_ask": "💳 <b>" + sc("set wallet") + "</b>\n\n<blockquote>📱 আপনার <b>নগদ নাম্বার</b> লিখে পাঠান।</blockquote>\n<blockquote>💡 ১১ ডিজিটের সঠিক নাম্বার দিন (যেমন 01XXXXXXXXX)।</blockquote>\n✍️ নিচে নাম্বার লিখুন 👇",
     "wallet_bad": "❌ <b>ভুল নাম্বার!</b>\nশুধু ১১ ডিজিটের নগদ নাম্বার দিন (01 দিয়ে শুরু)।",
-    "wallet_ok": "✅ <b>" + sc("wallet set successful") + "</b>\n\n<blockquote>💳 <b>Nagad Wallet:</b> {number}\n🎉 আপনার Wallet সফলভাবে সেট করা হয়েছে।\n📤 এখন আপনি Withdraw করতে পারবেন।</blockquote>",
+    "wallet_ok": "✅ <b>" + sc("wallet set successful") + "</b>\n\n<blockquote>💳 <b>" + sc("nagad wallet") + ":</b> {number}\n🎉 আপনার Wallet সফলভাবে সেট করা হয়েছে।\n📤 এখন আপনি Withdraw করতে পারবেন।</blockquote>",
     "wd_nowallet": "⚠️ <b>আগে Nagad Wallet সেট করুন!</b>\n<blockquote>নিচের বাটন চেপে আপনার নগদ নাম্বার সেট করুন।</blockquote>",
-    "wd_ask": "📤 <b>" + sc("withdraw") + "</b>\n\n<blockquote>📱 <b>Nagad Number:</b> {number}\n💰 <b>Balance:</b> {balance}\n⬇️ <b>Minimum:</b> {min}</blockquote>\n✍️ <b>কত টাকা তুলতে চান? অ্যামাউন্ট লিখুন 👇</b>\n<i>নাম্বার বদলাতে নিচে Change চাপুন।</i>",
+    "wd_ask": "💥 <b>" + sc("withdraw") + "</b>\n\n<blockquote>📱 <b>" + sc("nagad number") + ":</b> {number}\n💰 <b>" + sc("balance") + ":</b> {balance}\n⬇️ <b>" + sc("minimum") + ":</b> {min}</blockquote>\n✍️ <b>কত টাকা তুলতে চান? অ্যামাউন্ট লিখুন 👇</b>\n<i>নাম্বার বদলাতে নিচে Change চাপুন।</i>",
     "wd_low": "❌ <b>সর্বনিম্ন Withdraw {min}</b>",
     "wd_nobal": "❌ <b>আপনার ব্যালেন্স যথেষ্ট নয়!</b>\n💰 Balance: {balance}",
     "wd_bad": "❌ সঠিক অ্যামাউন্ট (সংখ্যা) লিখুন।",
-    "wd_ok": "✅ <b>" + sc("withdraw request sent") + "</b>\n\n<blockquote>💸 <b>Amount:</b> {amount}\n📱 <b>Number:</b> {number}\n⏳ <b>Status:</b> Pending</blockquote>\nঅ্যাডমিন ভেরিফাই করে পেমেন্ট পাঠিয়ে দেবে।",
-    "wd_paid": "✅ <b>" + sc("payment successful") + "</b>\n\n<blockquote>💸 <b>Amount:</b> {amount}\n📱 <b>Number:</b> {number}</blockquote>\n🎉 আপনার পেমেন্ট পাঠানো হয়েছে!",
-    "wd_rejected": "❌ <b>" + sc("withdraw rejected") + "</b>\n\n<blockquote>💸 <b>Amount:</b> {amount} আপনার ব্যালেন্সে ফেরত দেওয়া হয়েছে।</blockquote>",
+    "wd_ok": "✅ <b>" + sc("withdraw request sent") + "</b>\n\n<blockquote>💸 <b>" + sc("amount") + ":</b> {amount}\n📱 <b>" + sc("number") + ":</b> {number}\n⏳ <b>" + sc("status") + ":</b> Pending</blockquote>\nঅ্যাডমিন ভেরিফাই করে পেমেন্ট পাঠিয়ে দেবে।",
+    "wd_paid": "✅ <b>" + sc("withdraw approved") + "</b>\n\n<blockquote>💸 <b>" + sc("amount") + ":</b> {amount}\n📱 <b>" + sc("number") + ":</b> {number}\n✅ <b>" + sc("status") + ":</b> Approved</blockquote>\n🎉 আপনার পেমেন্ট পাঠানো হয়েছে!",
+    "wd_rejected": "❌ <b>" + sc("withdraw rejected") + "</b>\n\n<blockquote>💸 <b>" + sc("amount") + ":</b> {amount} আপনার ব্যালেন্সে ফেরত দেওয়া হয়েছে।</blockquote>",
     "bonus_ok": "🎁 <b>" + sc("daily bonus") + "</b>\n\n<blockquote>🎉 অভিনন্দন! আপনি <b>{amount}</b> বোনাস পেয়েছেন।\n⏳ পরবর্তী বোনাস: {time} পর</blockquote>",
-    "bonus_wait": "⏳ <b>" + sc("daily bonus") + "</b>\n\n<blockquote>🎁 <b>Bonus:</b> Already Claimed ❌\n⏳ <b>Next Bonus:</b> {time}\n➡️ <b>Can Claim:</b> After {hours} Hours</blockquote>",
+    "bonus_wait": "⏳ <b>" + sc("daily bonus") + "</b>\n\n<blockquote>🎁 <b>" + sc("bonus") + ":</b> Already Claimed ❌\n⏳ <b>" + sc("next bonus") + ":</b> {time}\n➡️ <b>" + sc("can claim") + ":</b> After {hours} Hours</blockquote>",
     "gift_ask": "🎀 <b>" + sc("gift code") + "</b>\n\n<blockquote>🎟 আপনার Gift Code টি এখানে পাঠান:</blockquote>\n<blockquote>💡 সঠিক Gift Code পাঠালে আপনার Balance-এ যোগ হবে।</blockquote>\n❌ বাতিল করতে নিচের Cancel বাটনে চাপুন।",
     "gift_ok": "🎉 <b>" + sc("gift code redeemed") + "</b>\n\n<blockquote>💰 আপনি <b>{amount}</b> পেয়েছেন!</blockquote>",
     "gift_bad": "❌ <b>কোডটি ভুল অথবা মেয়াদ শেষ।</b>",
     "gift_used": "⚠️ <b>আপনি এই কোড আগেই ব্যবহার করেছেন।</b>",
     "leaderboard": "🏆 <b>" + sc("top referrers") + "</b>\n\n{rows}",
-    "stats": "📊 <b>" + sc("bot statistics") + "</b>\n\n<blockquote>👥 <b>Total Users:</b> {users}\n💸 <b>Total Paid:</b> {paid}\n📤 <b>Withdrawals:</b> {wds}</blockquote>",
+    "stats": "📊 <b>" + sc("bot statistics") + "</b>\n\n<blockquote>👥 <b>" + sc("total users") + ":</b> {users}\n💸 <b>" + sc("total paid") + ":</b> {paid}\n📤 <b>" + sc("withdrawals") + ":</b> {wds}</blockquote>",
     "creator": "🤖 <b>" + sc("bot creator") + "</b>\n\n<blockquote>👨‍💻 এই বটটি তৈরি করেছেন: <b>Admin</b></blockquote>",
+    # পেমেন্ট চ্যানেলের পোস্ট (অ্যাডমিন Approve করার পরে যায়)
+    "pay_post": "✅ <b>" + sc("withdraw approved") + "</b>\n\n<blockquote>🆔 <b>" + sc("user id") + ":</b> <code>{masked}</code>\n💰 <b>" + sc("amount") + ":</b> {amount}\n📱 <b>" + sc("number") + ":</b> 🔒 " + sc("hidden") + "\n👥 <b>" + sc("total referrals") + ":</b> {refs}\n✅ <b>" + sc("status") + ":</b> Approved</blockquote>",
 }
 TEXT_LABELS = {
     "captcha_ask": "Captcha", "captcha_wrong": "Captcha wrong", "banned": "Banned", "join": "Join screen", "join_fail": "Join fail",
@@ -135,6 +170,9 @@ TEXT_LABELS = {
     "wd_ask": "Withdraw ask", "wd_ok": "Withdraw sent", "wd_paid": "Paid", "wd_rejected": "Rejected",
     "bonus_ok": "Bonus ok", "bonus_wait": "Bonus wait", "gift_ask": "Gift ask", "gift_ok": "Gift ok",
     "leaderboard": "Leaderboard", "stats": "Statistics", "creator": "Bot Creator",
+    "pay_post": "Payment channel post", "captcha_ok": "Captcha ok", "wallet_bad": "Wrong number",
+    "wd_nowallet": "No wallet", "wd_low": "Below minimum", "wd_nobal": "Low balance",
+    "wd_bad": "Wrong amount", "gift_bad": "Wrong code", "gift_used": "Code used",
 }
 # প্রতিটি স্ক্রিনের জন্য আলাদা ছবি (Admin → Set Images)। আলাদা ছবি না দিলে PARENT এর ছবি দেখাবে।
 IMAGE_LABELS = {
@@ -197,7 +235,6 @@ def build(token, admins, label="main"):
     db = mongo["bot_%d" % bid]
     admins = set(admins)
     states = {}
-    jcache = {}
     warned = set()
     BOTS[bid] = {"db": db}
 
@@ -251,33 +288,60 @@ def build(token, admins, label="main"):
             except Exception as e2:
                 log.warning("send failed: %s", e2)
 
-    def loading(chat, label="Loading"):
+    def loading(chat, stages=None):
+        """প্রতিটি ধাপ আলাদা করে 100% হয়, তারপর পরের ধাপ। একটাই মেসেজ এডিট হয়।"""
+        if isinstance(stages, str):
+            stages = (stages,)
+        stages = tuple(stages or LOAD_DEFAULT)
+        msg = None
         try:
-            msg = bot.send_message(chat, "⏳ <b>%s</b>\n<code>%s</code>" % (esc(label), LOADING_FRAMES[0]))
-            for fr in LOADING_FRAMES[1:]:
-                time.sleep(0.22)
-                bot.edit_message_text("⏳ <b>%s</b>\n<code>%s</code>" % (esc(label), fr), chat, msg.message_id)
-            time.sleep(0.15)
-            bot.delete_message(chat, msg.message_id)
-        except Exception:
-            pass
+            for si, label in enumerate(stages):
+                for p in (35, 70, 100):
+                    icon = "✅" if p == 100 else SPIN[p % 4]
+                    txt = "%s <b>%s…</b>\n<code>%s %d%%</code>" % (icon, esc(label), pbar(p), p)
+                    if msg is None:
+                        msg = bot.send_message(chat, txt)
+                    else:
+                        bot.edit_message_text(txt, chat, msg.message_id)
+                    time.sleep(0.3)
+        except Exception as e:
+            log.warning("loading: %s", e)
+        if msg is not None:
+            try:
+                bot.delete_message(chat, msg.message_id)
+            except Exception:
+                pass
 
     def menu_kb(uid):
-        kb = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
-        kb.add(BTN["bal"], BTN["ref"])
-        kb.add(BTN["wal"], BTN["wd"])
-        kb.add(BTN["bon"], BTN["gift"])
-        kb.add(BTN["lead"], BTN["stat"])
-        kb.add(BTN["crt"])
+        B = types.InlineKeyboardButton
+        kb = types.InlineKeyboardMarkup(row_width=2)
+        for row in MENU_ROWS:
+            kb.row(*[B(BTN[x], callback_data="m:" + x) for x in row])
         if is_admin(uid):
-            kb.add(BTN["adm"])
+            kb.row(B(BTN["adm"], callback_data="m:adm"))
         return kb
 
+    def back_kb(k=None):
+        k = k or types.InlineKeyboardMarkup()
+        k.row(types.InlineKeyboardButton("🏠 " + sc("menu"), callback_data="home"))
+        return k
+
+    def drop_old_keyboard(uid, chat):
+        """আগের নিচের কিবোর্ড একবার সরিয়ে দেয়"""
+        if (U(uid) or {}).get("kb_removed"):
+            return
+        try:
+            x = bot.send_message(chat, "⏳", reply_markup=types.ReplyKeyboardRemove())
+            bot.delete_message(chat, x.message_id)
+            db.users.update_one({"_id": uid}, {"$set": {"kb_removed": True}})
+        except Exception as e:
+            log.warning("keyboard remove: %s", e)
+
     def send_home(uid, chat, effect=False):
+        drop_old_keyboard(uid, chat)
         u = U(uid) or {}
-        kb = menu_kb(uid)
         txt = T("home", balance=money(u.get("balance", 0)), name=esc(u.get("name")), id=uid)
-        send_screen(chat, "home", txt, kb, effect)
+        send_screen(chat, "home", txt, menu_kb(uid), effect)
 
     def cancel_kb():
         k = types.InlineKeyboardMarkup()
@@ -295,26 +359,19 @@ def build(token, admins, label="main"):
             return False
         except Exception as e:
             s = str(e)
-            if "chat not found" in s or "not enough rights" in s or "member list is inaccessible" in s or "bot is not a member" in s:
-                if ch["_id"] not in warned:
-                    warned.add(ch["_id"])
-                    for a in admins:
-                        try:
-                            bot.send_message(a, "⚠️ <b>Channel Error</b>\n<b>%s</b>\nবটকে ওই চ্যানেলে <b>Admin</b> বানান, নাহলে চেক হবে না।\n<code>%s</code>" % (esc(ch.get("title")), esc(s[:200])))
-                        except Exception:
-                            pass
-                return True  # don't block users because of admin's setup error
+            log.warning("join check %s: %s", ch["_id"], s)
+            setup = ("chat not found", "not enough rights", "member list is inaccessible", "bot is not a member")
+            if any(x in s for x in setup) and ch["_id"] not in warned:
+                warned.add(ch["_id"])
+                for a in admins:
+                    try:
+                        bot.send_message(a, "⚠️ <b>Channel Error</b>\n<b>%s</b>\nবটকে ওই চ্যানেলে <b>Admin</b> বানান অথবা চ্যানেলটি Remove করুন। ঠিক না করা পর্যন্ত ইউজাররা বট ব্যবহার করতে পারবে না।\n<code>%s</code>" % (esc(ch.get("title")), esc(s[:200])))
+                    except Exception:
+                        pass
             return False
 
     def missing_channels(uid):
-        t = jcache.get(uid)
-        if t and time.time() - t < 12:
-            return []
-        chs = list(db.channels.find())
-        miss = [c for c in chs if not joined(uid, c)]
-        if not miss:
-            jcache[uid] = time.time()
-        return miss
+        return [c for c in db.channels.find() if not joined(uid, c)]
 
     def send_captcha(uid, chat):
         code = "".join(random.choice("0123456789") for _ in range(4))
@@ -326,13 +383,9 @@ def build(token, admins, label="main"):
 
     def send_join(chat, miss):
         k = types.InlineKeyboardMarkup(row_width=2)
-        allch = list(db.channels.find())
-        btns = []
-        for i, c in enumerate(allch, 1):
-            if c in miss:
-                btns.append(types.InlineKeyboardButton("🎁 Join Channel %s" % circled(i), url=c["link"]))
+        btns = [types.InlineKeyboardButton(sc("channel") + "🧬", url=c["link"]) for c in miss]
         k.add(*btns)
-        k.add(types.InlineKeyboardButton("✅ JOINED ✅", callback_data="joined"))
+        k.row(types.InlineKeyboardButton("🏠 " + sc("menu"), callback_data="joined"))
         send_screen(chat, "join", T("join"), k)
 
     def activate(u):
@@ -382,21 +435,21 @@ def build(token, admins, label="main"):
     def screen_profile(uid, chat):
         u = U(uid)
         k = types.InlineKeyboardMarkup()
-        k.add(types.InlineKeyboardButton("💸 Withdraw", callback_data="go:wd"))
-        send_screen(chat, "profile", T("profile", name=esc(u.get("name")), id=uid, balance=money(u.get("balance", 0)), wallet=esc(u.get("wallet")) or "Not Set"), k, True)
+        k.add(types.InlineKeyboardButton("💥 " + sc("withdraw"), callback_data="m:wd"), types.InlineKeyboardButton("👛 " + sc("wallet"), callback_data="m:wal"))
+        send_screen(chat, "profile", T("profile", name=esc(u.get("name")), id=uid, balance=money(u.get("balance", 0)), refs=u.get("refs", 0), wallet=esc(u.get("wallet")) or "Not Set"), back_kb(k), True)
 
     def screen_ref(uid, chat):
         u = U(uid)
         link = ref_link(uid)
         k = types.InlineKeyboardMarkup()
         k.add(types.InlineKeyboardButton("🤝 Share Referral", url="https://t.me/share/url?url=%s&text=%s" % (quote(link), quote("🎁 এই বটে জয়েন করে আয় করুন!"))))
-        send_screen(chat, "referral", T("referral", name=esc(u.get("name")), refs=u.get("refs", 0), reward=money(cfg()["ref_reward"]), link=link), k, True)
+        send_screen(chat, "referral", T("referral", name=esc(u.get("name")), refs=u.get("refs", 0), reward=money(cfg()["ref_reward"]), link=link), back_kb(k), True)
 
     def screen_wallet(uid, chat):
         u = U(uid)
         k = types.InlineKeyboardMarkup()
         k.add(types.InlineKeyboardButton("✏️ Change Wallet" if u.get("wallet") else "💳 Set Wallet", callback_data="setwallet"))
-        send_screen(chat, "wallet", wallet_text(u), k)
+        send_screen(chat, "wallet", wallet_text(u), back_kb(k))
 
     def screen_withdraw(uid, chat):
         u = U(uid)
@@ -404,7 +457,7 @@ def build(token, admins, label="main"):
         if not u.get("wallet"):
             k = types.InlineKeyboardMarkup()
             k.add(types.InlineKeyboardButton("💳 Set Wallet", callback_data="setwallet"))
-            send_screen(chat, "withdraw", T("wd_nowallet"), k)
+            send_screen(chat, "withdraw", T("wd_nowallet"), back_kb(k))
             return
         states[uid] = {"a": "wd_amount"}
         k = types.InlineKeyboardMarkup()
@@ -421,10 +474,9 @@ def build(token, admins, label="main"):
             r = db.users.find_one_and_update({"_id": uid, "$or": [{"last_bonus": {"$exists": False}}, {"last_bonus": {"$lte": now - period}}]},
                                              {"$set": {"last_bonus": now}, "$inc": {"balance": c["bonus_amount"]}})
             if r:
-                loading(chat, "Claiming Bonus")
-                send_screen(chat, "bonus_ok", T("bonus_ok", amount=money(c["bonus_amount"]), time=fmt_time(period), hours=num(c["bonus_hours"])), None, True)
+                send_screen(chat, "bonus_ok", T("bonus_ok", amount=money(c["bonus_amount"]), time=fmt_time(period), hours=num(c["bonus_hours"])), back_kb(), True)
                 return
-        send_screen(chat, "bonus", T("bonus_wait", time=fmt_time(period - (now - last)), hours=num(c["bonus_hours"])))
+        send_screen(chat, "bonus", T("bonus_wait", time=fmt_time(period - (now - last)), hours=num(c["bonus_hours"])), back_kb())
 
     def screen_gift(uid, chat):
         states[uid] = {"a": "gift"}
@@ -434,20 +486,29 @@ def build(token, admins, label="main"):
         top = list(db.users.find({"refs": {"$gt": 0}}).sort("refs", -1).limit(10))
         medals = ["🥇", "🥈", "🥉"] + ["🏅"] * 7
         rows = "\n".join("%s <code>%s</code> — <b>%d</b> 👥" % (medals[i], x["_id"], x.get("refs", 0)) for i, x in enumerate(top)) or "<i>এখনো কেউ রেফার করেনি।</i>"
-        send_screen(chat, "leaderboard", T("leaderboard", rows="<blockquote>%s</blockquote>" % rows if top else rows))
+        send_screen(chat, "leaderboard", T("leaderboard", rows="<blockquote>%s</blockquote>" % rows if top else rows), back_kb())
 
     def screen_stats(uid, chat):
         paid = sum(x["amount"] for x in db.withdraws.find({"status": "paid"}))
-        send_screen(chat, "stats", T("stats", users=db.users.count_documents({}), paid=money(paid), wds=db.withdraws.count_documents({"status": "paid"})))
+        send_screen(chat, "stats", T("stats", users=db.users.count_documents({}), paid=money(paid), wds=db.withdraws.count_documents({"status": "paid"})), back_kb())
 
     def screen_creator(uid, chat):
-        send_screen(chat, "creator", T("creator"))
+        send_screen(chat, "creator", T("creator"), back_kb())
 
     MENU = {
-        BTN["bal"]: screen_profile, BTN["ref"]: screen_ref, BTN["wal"]: screen_wallet,
-        BTN["wd"]: screen_withdraw, BTN["bon"]: screen_bonus, BTN["gift"]: screen_gift,
-        BTN["lead"]: screen_lead, BTN["stat"]: screen_stats, BTN["crt"]: screen_creator,
+        "bal": screen_profile, "ref": screen_ref, "wal": screen_wallet, "wd": screen_withdraw,
+        "bon": screen_bonus, "gift": screen_gift, "lead": screen_lead, "stat": screen_stats, "crt": screen_creator,
     }
+
+    def open_option(uid, chat, key):
+        """প্রতিবার আগে চ্যানেল চেক, তারপর লোডিং, তারপর স্ক্রিন"""
+        states.pop(uid, None)
+        if key == "adm":
+            if is_admin(uid):
+                send_admin(chat)
+        elif key in MENU and gate(uid, chat):
+            loading(chat, OPTION_LOADING[key])
+            MENU[key](uid, chat)
 
     # ---------- withdraw ----------
     def do_withdraw(m, u, amt):
@@ -462,8 +523,8 @@ def build(token, admins, label="main"):
             return
         states.pop(uid, None)
         wid = db.withdraws.insert_one({"uid": uid, "amount": amt, "number": u["wallet"], "status": "pending", "ts": time.time()}).inserted_id
-        loading(m.chat.id, "Sending Request")
-        send_screen(m.chat.id, "wd_sent", T("wd_ok", amount=money(amt), number=esc(u["wallet"])), None, True)
+        loading(m.chat.id, ("Processing", "Verifying Balance", "Sending Request"))
+        send_screen(m.chat.id, "wd_sent", T("wd_ok", amount=money(amt), number=esc(u["wallet"])), back_kb(), True)
         ptxt = ("📥 <b>NEW WITHDRAW REQUEST</b>\n\n<blockquote>👤 <b>Name:</b> %s\n🆔 <b>User ID:</b> <code>%s</code>\n💸 <b>Amount:</b> %s\n"
                 "📱 <b>Nagad:</b> <code>%s</code>\n👥 <b>Referrals:</b> %s</blockquote>\n⏳ <b>Status:</b> Pending") % (
             esc(u.get("name")), uid, money(amt), esc(u["wallet"]), u.get("refs", 0))
@@ -475,14 +536,20 @@ def build(token, admins, label="main"):
                 bot.send_message(t, ptxt, reply_markup=k)
             except Exception as e:
                 log.warning("priv send: %s", e)
-        if c["pub_ch"]:
-            pub = ("💸 <b>" + sc("new withdraw request") + "</b>\n\n<blockquote>🆔 <b>User ID:</b> <code>%s</code>\n💰 <b>Amount:</b> %s\n"
-                   "📱 <b>Number:</b> 🔒 Hidden\n👥 <b>Referrals:</b> %s</blockquote>\n⏳ <b>Status:</b> Pending") % (uid, money(amt), u.get("refs", 0))
-            try:
-                pm = bot.send_message(cid(c["pub_ch"]), pub)
-                db.withdraws.update_one({"_id": wid}, {"$set": {"pub_chat": pm.chat.id, "pub_mid": pm.message_id, "pub_text": pub}})
-            except Exception as e:
-                log.warning("pub send: %s", e)
+
+    def mask_id(uid):
+        x = str(uid)
+        return x[:4] + "•" * max(3, len(x) - 4)
+
+    def post_payment(w):
+        """অ্যাডমিন Approve করার পরে পেমেন্ট চ্যানেলে পোস্ট"""
+        pub = cfg()["pub_ch"]
+        if not pub:
+            return
+        u = U(w["uid"]) or {}
+        k = types.InlineKeyboardMarkup()
+        k.add(types.InlineKeyboardButton("🤖 " + sc("our bot"), url="https://t.me/%s?start" % me.username))
+        bot.send_message(cid(pub), T("pay_post", masked=mask_id(w["uid"]), amount=money(w["amount"]), refs=u.get("refs", 0)), reply_markup=k)
 
     # ---------- admin panel ----------
     def admin_kb():
@@ -511,6 +578,7 @@ def build(token, admins, label="main"):
             lines.append("%s <b>%s</b>\n<code>%s</code>" % (circled(i), esc(c.get("title")), c["_id"]))
             k.add(types.InlineKeyboardButton("🗑 Remove %s %s" % (circled(i), (c.get("title") or "")[:20]), callback_data="chdel:%s" % c["_id"]))
         k.add(types.InlineKeyboardButton("➕ Add Channel", callback_data="ad:chadd"))
+        k.add(types.InlineKeyboardButton("⬅️ Back", callback_data="ad:home"))
         txt = "📡 <b>" + sc("force join channels") + "</b>\n\n" + ("\n\n".join(lines) if lines else "<i>কোনো চ্যানেল নেই</i>")
         bot.send_message(chat, txt, reply_markup=k)
 
@@ -522,6 +590,7 @@ def build(token, admins, label="main"):
         k.add(B("🎁 Bonus Amount", callback_data="set:bonus_amount"), B("⏳ Bonus Hours", callback_data="set:bonus_hours"))
         k.add(B("🔒 Private Channel", callback_data="set:priv_ch"), B("📢 Public Channel", callback_data="set:pub_ch"))
         k.add(B("%s Captcha" % ("🟢" if c["captcha_on"] else "🔴"), callback_data="tg:captcha_on"))
+        k.add(B("⬅️ Back", callback_data="ad:home"))
         txt = ("⚙️ <b>" + sc("settings") + "</b>\n\n<blockquote>💰 Referral Reward: <b>%s</b>\n⬇️ Min Withdraw: <b>%s</b>\n🎁 Bonus: <b>%s</b> / <b>%s</b>h\n"
                "🔒 Private Channel: <code>%s</code>\n📢 Public Channel: <code>%s</code></blockquote>") % (
             money(c["ref_reward"]), money(c["min_withdraw"]), money(c["bonus_amount"]), num(c["bonus_hours"]), esc(c["priv_ch"]) or "—", esc(c["pub_ch"]) or "—")
@@ -611,7 +680,6 @@ def build(token, admins, label="main"):
                     return
                 link = p[1] if len(p) > 1 else ("https://t.me/%s" % ch.username if ch.username else (ch.invite_link or bot.export_chat_invite_link(ch.id)))
                 db.channels.update_one({"_id": ch.id}, {"$set": {"title": ch.title, "link": link}}, upsert=True)
-                jcache.clear()
                 warned.discard(ch.id)
                 bot.send_message(chat, "✅ Channel added: <b>%s</b>" % esc(ch.title))
             except Exception as e:
@@ -630,6 +698,9 @@ def build(token, admins, label="main"):
             settings_view(chat)
         elif a == "txt":
             k = st["k"]
+            if not m.text:
+                bot.send_message(chat, "❌ শুধু লেখা (টেক্সট) পাঠান।")
+                return
             if text.lower() == "reset":
                 db.settings.update_one({"_id": "cfg"}, {"$unset": {"texts.%s" % k: ""}}, upsert=True)
             else:
@@ -681,13 +752,21 @@ def build(token, admins, label="main"):
                                  "ref": ref, "joined": time.time(), "captcha_ok": False})
         else:
             db.users.update_one({"_id": uid}, {"$set": {"name": name, "username": m.from_user.username}})
-        loading(m.chat.id, "Loading")
+        loading(m.chat.id)
         proceed(uid, m.chat.id)
+
+    @bot.message_handler(commands=["id", "myid"], chat_types=["private"])
+    def on_id(m):
+        uid = m.from_user.id
+        bot.send_message(m.chat.id, "🆔 <b>Your Telegram ID:</b> <code>%d</code>\n👑 <b>Admin:</b> %s" % (uid, "✅ Yes" if is_admin(uid) else "❌ No"))
 
     @bot.message_handler(commands=["admin"], chat_types=["private"])
     def on_admin(m):
-        if is_admin(m.from_user.id):
-            send_admin(m.chat.id)
+        uid = m.from_user.id
+        if is_admin(uid):
+            states.pop(uid, None)
+            return send_admin(m.chat.id)
+        bot.send_message(m.chat.id, "⛔ <b>আপনি এই বটের অ্যাডমিন নন।</b>\n<blockquote>🆔 আপনার ID: <code>%d</code>\nRender → Environment → <b>ADMIN_IDS</b> এ ঠিক এই নাম্বারটি (শুধু সংখ্যা) দিন, তারপর Redeploy করুন।</blockquote>" % uid)
 
     @bot.message_handler(commands=["cancel"], chat_types=["private"])
     def on_cancel(m):
@@ -708,20 +787,18 @@ def build(token, admins, label="main"):
         if not is_admin(uid) and c["captcha_on"] and not u.get("captcha_ok"):
             if text and text == u.get("captcha"):
                 db.users.update_one({"_id": uid}, {"$set": {"captcha_ok": True}})
-                loading(chat, "Verifying")
+                loading(chat, CAPTCHA_STAGES)
                 bot.send_message(chat, T("captcha_ok"))
                 return proceed(uid, chat)
             bot.send_message(chat, T("captcha_wrong"))
             return send_captcha(uid, chat)
         # menu buttons
-        if text == BTN["adm"] and is_admin(uid):
-            states.pop(uid, None)
-            return send_admin(chat)
-        if text in MENU:
-            states.pop(uid, None)
-            if gate(uid, chat):
-                MENU[text](uid, chat)
-            return
+        if text in LEGACY_BTN:
+            text = BTN[LEGACY_BTN[text]]
+        keys = {v: k for k, v in BTN.items()}
+        key = LEGACY_BTN.get(text) or keys.get(text)
+        if key:
+            return open_option(uid, chat, key)
         st = states.get(uid)
         if not st:
             return
@@ -735,8 +812,8 @@ def build(token, admins, label="main"):
                 return bot.send_message(chat, T("wallet_bad"))
             db.users.update_one({"_id": uid}, {"$set": {"wallet": text}})
             states.pop(uid, None)
-            loading(chat, "Saving Wallet")
-            send_screen(chat, "wallet_ok", T("wallet_ok", number=esc(text)), None, True)
+            loading(chat, ("Validating Number", "Verifying", "Saving Wallet"))
+            send_screen(chat, "wallet_ok", T("wallet_ok", number=esc(text)), back_kb(), True)
         elif a == "wd_amount":
             try:
                 amt = float(text)
@@ -756,8 +833,8 @@ def build(token, admins, label="main"):
                 return bot.send_message(chat, T("gift_bad"))
             db.users.update_one({"_id": uid}, {"$inc": {"balance": g["amount"]}})
             states.pop(uid, None)
-            loading(chat, "Redeeming")
-            send_screen(chat, "gift_ok", T("gift_ok", amount=money(g["amount"])), None, True)
+            loading(chat, ("Checking Code", "Verifying", "Redeeming"))
+            send_screen(chat, "gift_ok", T("gift_ok", amount=money(g["amount"])), back_kb(), True)
 
     @bot.callback_query_handler(func=lambda c: True)
     def on_cb(c):
@@ -783,12 +860,11 @@ def build(token, admins, label="main"):
         if d == "joined":
             if not U(uid):
                 return ans()
-            jcache.pop(uid, None)
             if missing_channels(uid):
-                return ans(T("join_fail"), True)
+                return ans(re.sub(r"<[^>]+>", "", T("join_fail"))[:190], True)
             ans("✅")
             drop()
-            loading(chat, "Checking")
+            loading(chat, ("Checking Channels", "Bot Opening"))
             return proceed(uid, chat)
         # user callbacks
         if d == "setwallet":
@@ -797,11 +873,16 @@ def build(token, admins, label="main"):
             states[uid] = {"a": "wallet"}
             ans()
             return send_screen(chat, "wallet_ask", T("wallet_ask"), cancel_kb())
-        if d == "go:wd":
+        if d.startswith("m:"):
             ans()
-            if gate(uid, chat):
-                screen_withdraw(uid, chat)
-            return
+            return open_option(uid, chat, d[2:])
+        if d == "go:wd":  # পুরোনো মেসেজের বাটন
+            ans()
+            return open_option(uid, chat, "wd")
+        if d == "home":
+            ans()
+            states.pop(uid, None)
+            return proceed(uid, chat, False)
 
         # withdraw approve/reject
         if d.startswith("wd:"):
@@ -813,18 +894,28 @@ def build(token, admins, label="main"):
             if not w:
                 return ans("Already processed", True)
             ans("Done")
-            tag = "✅ <b>PAID</b>" if act == "ok" else "❌ <b>REJECTED</b>"
+            tag = "✅ <b>APPROVED</b>" if act == "ok" else "❌ <b>REJECTED</b>"
             try:
-                bot.edit_message_text(c.message.html_text.replace("Pending", "") + "\n\n" + tag, chat, mid)
+                bot.edit_message_text(c.message.html_text.replace("Pending", "Approved" if act == "ok" else "Rejected") + "\n\n" + tag, chat, mid)
             except Exception:
                 pass
             if act == "no":
                 db.users.update_one({"_id": w["uid"]}, {"$inc": {"balance": w["amount"]}})
-            if w.get("pub_mid"):
+            if w.get("pub_mid"):  # আপডেটের আগের Pending পোস্ট মুছে ফেলা
                 try:
-                    bot.edit_message_text(w["pub_text"].replace("⏳ <b>Status:</b> Pending", "✅ <b>Status:</b> Paid" if act == "ok" else "❌ <b>Status:</b> Rejected"), w["pub_chat"], w["pub_mid"])
+                    bot.delete_message(w["pub_chat"], w["pub_mid"])
                 except Exception:
                     pass
+            if act == "ok":
+                try:
+                    post_payment(w)
+                except Exception as e:
+                    log.warning("pub send: %s", e)
+                    for a in admins:
+                        try:
+                            bot.send_message(a, "⚠️ পেমেন্ট চ্যানেলে পোস্ট যায়নি। বটকে ওই চ্যানেলে Admin বানান।\n<code>%s</code>" % esc(str(e)[:150]))
+                        except Exception:
+                            pass
             try:
                 send_screen(w["uid"], "paid" if act == "ok" else "rejected", T("wd_paid" if act == "ok" else "wd_rejected", amount=money(w["amount"]), number=esc(w["number"])))
             except Exception:
@@ -835,6 +926,9 @@ def build(token, admins, label="main"):
         if not is_admin(uid):
             return ans()
         ans()
+        if d == "ad:home":
+            drop()
+            return send_admin(chat)
         if d == "ad:stats":
             now = time.time()
             tot = db.users.count_documents({})
@@ -863,7 +957,6 @@ def build(token, admins, label="main"):
             return channels_view(chat)
         if d.startswith("chdel:"):
             db.channels.delete_one({"_id": int(d.split(":")[1])})
-            jcache.clear()
             drop()
             return channels_view(chat)
         if d == "ad:set":
@@ -880,17 +973,20 @@ def build(token, admins, label="main"):
         if d == "ad:txt":
             k = types.InlineKeyboardMarkup(row_width=2)
             k.add(*[types.InlineKeyboardButton(v, callback_data="tx:%s" % key) for key, v in TEXT_LABELS.items()])
+            k.add(types.InlineKeyboardButton("⬅️ Back", callback_data="ad:home"))
             return bot.send_message(chat, "📝 <b>কোন লেখা এডিট করবেন?</b>", reply_markup=k)
         if d.startswith("tx:"):
             key = d.split(":")[1]
             cur = cfg()["texts"].get(key) or TEXTS[key]
             ask(uid, chat, "txt", "📝 <b>%s</b>\n\nবর্তমান:\n<code>%s</code>\n\nনতুন লেখা পাঠান (HTML/ফরম্যাটিং চলবে)। ডিফল্টে ফেরাতে <code>reset</code> লিখুন।\n"
-                "Placeholders: <code>{name} {id} {balance} {refs} {reward} {link} {min} {amount} {number} {time} {wallet} {hours}</code>" % (key, esc(cur)), k=key)
+                "Placeholders: <code>{name} {id} {balance} {refs} {reward} {link} {min} {amount} {number} {time} {wallet} {hours} {masked}</code>" % (key, esc(cur)), k=key)
             return
         if d == "ad:img":
             k = types.InlineKeyboardMarkup(row_width=3)
-            k.add(*[types.InlineKeyboardButton(IMAGE_LABELS[x], callback_data="im:%s" % x) for x in IMAGE_KEYS])
-            return bot.send_message(chat, "🖼 <b>কোন সেকশনে ছবি বসাবেন?</b>\n<i>আলাদা ছবি না দিলে মূল সেকশনের ছবি দেখাবে (যেমন Wallet Saved → Wallet)।</i>", reply_markup=k)
+            have = cfg()["images"]
+            k.add(*[types.InlineKeyboardButton(("✅ " if have.get(x) else "▫️ ") + IMAGE_LABELS[x], callback_data="im:%s" % x) for x in IMAGE_KEYS])
+            k.add(types.InlineKeyboardButton("⬅️ Back", callback_data="ad:home"))
+            return bot.send_message(chat, "🖼 <b>কোন সেকশনে ছবি বসাবেন?</b>\n<i>✅ = ছবি দেওয়া আছে, ▫️ = নেই। আলাদা ছবি না দিলে মূল সেকশনের ছবি দেখাবে (যেমন Wallet Saved → Wallet)।</i>", reply_markup=k)
         if d.startswith("im:"):
             key = d.split(":")[1]
             return ask(uid, chat, "img", "🖼 <b>%s</b> সেকশনের জন্য ছবি পাঠান। (সরাতে <code>remove</code>)" % IMAGE_LABELS[key], k=key)
@@ -921,6 +1017,10 @@ def clone_bot(token, owner):
 if __name__ == "__main__":
     mongo = Store()
     master = mongo["master"]
+    if not ADMIN_IDS:
+        log.warning("⚠️ ADMIN_IDS খালি! Render এ ADMIN_IDS এ আপনার Telegram ID দিন (বটকে /id দিলে ID দেখাবে)।")
+    else:
+        log.info("Admins loaded: %s", ADMIN_IDS)
     build(BOT_TOKEN, ADMIN_IDS)
     for cl in master.clones.find():
         try:
