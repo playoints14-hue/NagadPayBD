@@ -547,11 +547,18 @@ def build(token, admins, label="main"):
 
     def send_join(chat, miss):
         total = db.channels.count_documents({})
-        k = types.InlineKeyboardMarkup(row_width=1)
-        for c in miss:
-            if c.get("link"):
-                k.add(types.InlineKeyboardButton("📡 " + (c.get("title") or "Channel")[:40], url=c["link"]))
-        k.add(types.InlineKeyboardButton("✅ " + sc("verify"), callback_data="verify"))
+        k = types.InlineKeyboardMarkup(row_width=2)
+        btns = []
+        for i, c in enumerate(miss, 1):
+            if not c.get("link"):
+                continue
+            name = (c.get("title") or "").strip()
+            if not name or name.startswith("http"):  # লিংক নাম হিসেবে থাকলে সুন্দর নাম দেখাবে
+                name = "Channel %d" % i
+            btns.append(types.InlineKeyboardButton("📡 " + name[:28], url=c["link"]))
+        k.add(*btns)
+        k.row(types.InlineKeyboardButton("✅ " + sc("verify"), callback_data="verify"))
+        k.row(types.InlineKeyboardButton("🏠 " + sc("menu"), callback_data="home"))
         send_screen(chat, "join", T("join", done=total - len(miss), total=total, left=len(miss)), k)
 
     def activate(u):
@@ -901,6 +908,12 @@ def build(token, admins, label="main"):
                 return
             raw = p[0]
             link = p[1] if len(p) > 1 else None
+            if raw.lower().startswith("http"):
+                link = raw
+                mu = re.search(r"t\.me/([A-Za-z0-9_]{4,})/?$", raw)
+                if not mu:
+                    return bot.send_message(chat, "❌ প্রাইভেট চ্যানেলের জন্য চ্যানেল ID লাগবে:\n<code>-1001234567890 https://t.me/+abc</code>")
+                raw = "@" + mu.group(1)
             target = cid(raw if (raw.startswith("@") or re.fullmatch(r"-?\d+", raw)) else "@" + raw)
             title, real_id = None, None
             try:
