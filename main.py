@@ -552,10 +552,7 @@ def build(token, admins, label="main"):
         for i, c in enumerate(miss, 1):
             if not c.get("link"):
                 continue
-            name = (c.get("title") or "").strip()
-            if not name or name.startswith("http"):  # লিংক নাম হিসেবে থাকলে সুন্দর নাম দেখাবে
-                name = "Channel %d" % i
-            btns.append(types.InlineKeyboardButton("📡 " + name[:28], url=c["link"]))
+            btns.append(types.InlineKeyboardButton(sc("channel") + "🧬", url=c["link"]))
         k.add(*btns)
         k.row(types.InlineKeyboardButton("✅ " + sc("verify"), callback_data="verify"))
         k.row(types.InlineKeyboardButton("🏠 " + sc("menu"), callback_data="home"))
