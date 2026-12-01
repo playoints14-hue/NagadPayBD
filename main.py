@@ -529,7 +529,7 @@ def build(token, admins, label="main"):
 
     def missing(uid):
         """শুধু যে চ্যানেলগুলোতে এখনো জয়েন নেই, সেগুলো"""
-        return [c for c in db.channels.find() if chan_state(uid, c) != "ok"]
+        return [c for c in db.channels.find({"pending": {"$ne": True}}) if chan_state(uid, c) != "ok"]
 
     def bot_in_channel(c):
         try:
@@ -553,7 +553,8 @@ def build(token, admins, label="main"):
             if not c.get("link"):
                 continue
             btns.append(types.InlineKeyboardButton(sc("channel") + "🧬", url=c["link"]))
-        k.add(*btns)
+        for i in range(0, len(btns), 2):  # দুটো করে এক সারিতে; শেষে একটা বাকি থাকলে সেটা পুরো চওড়ায় মাঝখানে
+            k.row(*btns[i:i + 2])
         k.row(types.InlineKeyboardButton("🏠 " + sc("menu"), callback_data="home"))
         send_screen(chat, "join", T("join", done=total - len(miss), total=total, left=len(miss)), k)
 
@@ -782,7 +783,7 @@ def build(token, admins, label="main"):
         k = types.InlineKeyboardMarkup()
         lines = []
         for i, c in enumerate(db.channels.find(), 1):
-            st = "✅ Verified" if bot_in_channel(c) else "⚠️ বট এখনো Admin নয়"
+            st = "⏳ বটকে চ্যানেলে Admin বানান (ID নিজে ধরবে)" if c.get("pending") else ("✅ Verified" if bot_in_channel(c) else "⚠️ বট এখনো Admin নয়")
             lines.append("%s <b>%s</b>\n<code>%s</code> · %s" % (circled(i), esc(c.get("title")), esc(c["_id"]), st))
             k.add(types.InlineKeyboardButton("🗑 Remove %s %s" % (circled(i), (c.get("title") or "")[:20]), callback_data="chdel:%s" % c["_id"]))
         k.add(types.InlineKeyboardButton("➕ Add Channel", callback_data="ad:chadd"))
@@ -904,6 +905,11 @@ def build(token, admins, label="main"):
                 return
             raw = p[0]
             link = p[1] if len(p) > 1 else None
+            mp = re.search(r"t\.me/(?:\+|joinchat/)([A-Za-z0-9_-]+)", raw) if raw.lower().startswith("http") else None
+            if mp:  # শুধু প্রাইভেট লিংক দিলেই হবে — ID লাগবে না
+                pid = "pend:" + mp.group(1)
+                db.channels.update_one({"_id": pid}, {"$set": {"title": "Private channel", "link": raw, "target": pid, "pending": True, "t": time.time()}}, upsert=True)
+                return bot.send_message(chat, "✅ <b>প্রাইভেট লিংক সেভ হয়েছে</b>\n\nএখন ওই চ্যানেলে বটকে <b>Admin</b> বানান। বানানো মাত্র বট নিজেই চ্যানেলের ID ধরে নেবে, আপনাকে আর কিছু দিতে হবে না।")
             if raw.lower().startswith("http"):
                 link = raw
                 mu = re.search(r"t\.me/([A-Za-z0-9_]{4,})/?$", raw)
@@ -1089,6 +1095,38 @@ def build(token, admins, label="main"):
             play(chat, "ok_gift")
             send_screen(chat, "gift_ok", T("gift_ok", amount=money(g["amount"])), back_kb(), True)
 
+    @bot.my_chat_member_handler()
+    def on_my_member(u):
+        """বটকে কোনো চ্যানেলে Admin বানালে, অপেক্ষমাণ প্রাইভেট লিংকের সাথে চ্যানেল ID নিজে জুড়ে নেয়"""
+        try:
+            ch = u.chat
+            if ch.type != "channel" or u.new_chat_member.status not in ("administrator", "creator"):
+                return
+            if db.channels.find_one({"_id": ch.id}):
+                return
+            pend = list(db.channels.find({"pending": True}).sort("t", 1))
+            if not pend:
+                return
+            pick = None
+            try:
+                full = bot.get_chat(ch.id)
+                for pc in pend:
+                    if full.invite_link and pc["link"].rstrip("/") == full.invite_link.rstrip("/"):
+                        pick = pc
+            except Exception:
+                pass
+            pick = pick or pend[0]
+            db.channels.delete_one({"_id": pick["_id"]})
+            db.channels.update_one({"_id": ch.id}, {"$set": {"title": ch.title, "link": pick["link"], "target": ch.id}}, upsert=True)
+            warned.discard(ch.id)
+            for a in admins:
+                try:
+                    bot.send_message(a, "✅ <b>প্রাইভেট চ্যানেল যুক্ত হয়েছে</b>\n<b>%s</b>\n<code>%s</code>\n🔗 %s\nইউজার যাচাই চালু।" % (esc(ch.title), ch.id, esc(pick["link"])))
+                except Exception:
+                    pass
+        except Exception as e:
+            log.warning("my_chat_member: %s", e)
+
     @bot.callback_query_handler(func=lambda c: True)
     def on_cb(c):
         uid, chat, d = c.from_user.id, c.message.chat.id, c.data or ""
@@ -1210,7 +1248,7 @@ def build(token, admins, label="main"):
             "ad:ban": ("ban", "🚫 Ban করতে <b>User ID</b> দিন:"),
             "ad:unban": ("unban", "✅ Unban করতে <b>User ID</b> দিন:"),
             "ad:info": ("info", "👤 <b>User ID</b> দিন:"),
-            "ad:chadd": ("chadd", "📡 চ্যানেল যোগ করুন:\n<code>@username</code> অথবা <code>-100xxxxxxxxxx লিংক</code>\n\n(প্রাইভেট চ্যানেলে: <code>-1001234567890 https://t.me/+abc</code>)\n✅ Admin ছাড়াও যোগ হবে। ইউজার যাচাইয়ের জন্য পরে বটকে Admin বানান।"),
+            "ad:chadd": ("chadd", "📡 চ্যানেল যোগ করুন:\n<code>@username</code> অথবা <code>-100xxxxxxxxxx লিংক</code>\n\n🔒 প্রাইভেট চ্যানেলে শুধু ইনভাইট লিংক দিন: <code>https://t.me/+abc</code>\n(ID লাগবে না — পরে বটকে চ্যানেলে Admin বানালেই বট নিজে ID ধরে নেবে)"),
             "ad:gift": ("gift_new", "🎟 ফরম্যাট: <code>CODE AMOUNT USES</code>\nযেমন: <code>EID2026 5 100</code>"),
             "ad:clone": ("clone", "🤖 <b>Clone Bot</b>\n@BotFather থেকে নতুন বটের <b>API Token</b> পাঠান:"),
             "ad:upd": ("upd", "🚀 <b>Bot Update</b>\nনতুন <code>main.py</code> ফাইলটি পাঠান।\n<i>পাঠালে সব ইউজারকে 🚀 আপডেট বাটন যাবে।</i>"),
