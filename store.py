@@ -256,9 +256,19 @@ class Store:
                 self._dirty = True
             raise
 
+    def flush(self):
+        """বন্ধ হওয়ার, রিস্টার্টের বা আপডেটের আগে বাকি সব ডাটা Firebase এ লিখে দেয়"""
+        try:
+            with self.lock:
+                self._dirty = True
+            self.save()
+            return True
+        except Exception:
+            return False
+
     def _saver(self):
         while True:
-            time.sleep(2)
+            time.sleep(1)
             try:
                 self.save()
             except Exception:
